@@ -470,9 +470,16 @@ if [[ "$EUID" -ne 0 ]]; then
 fi
 info "Script is running with root privileges."
 
-info "Setting UDP Buffer size defaults"
-sysctl -w net.core.rmem_max=16777216 || true
-sysctl -w net.core.rmem_default=8388608 || true
+# Agent asks for 2MB+ receive buffers on UDP camera streams; Linux silently caps them at rmem_max
+# (208KB by default). Written to sysctl.d so it survives a reboot. Not fatal: a container can't set it.
+info "Setting the maximum UDP buffer size"
+SYSCTL_CONF="/etc/sysctl.d/99-agentdvr.conf"
+if ! { mkdir -p /etc/sysctl.d && echo "net.core.rmem_max = 16777216" > "$SYSCTL_CONF"; }; then
+    info "Warning: couldn't write $SYSCTL_CONF - the UDP buffer size won't be kept after a reboot."
+fi
+if ! sysctl -w net.core.rmem_max=16777216; then
+    info "Warning: couldn't set net.core.rmem_max. In a container, set it on the host instead."
+fi
 
 # Stop AgentDVR service if it's running
 systemctl stop AgentDVR.service >> "$LOGFILE" 2>&1 || info "AgentDVR.service was not running."
